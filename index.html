@@ -1111,6 +1111,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     let donutChartInstance = null;
     let barChartInstance = null;
     let waliChartInstance = null;
+    let presensiChartInstance = null;
 
     function loadState() {
       try {
@@ -1827,6 +1828,72 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
           </div>
         </div>
       `;
+
+      renderGrafikKehadiranEkskul(el, role);
+    }
+
+    // ===== Grafik kehadiran tiap ekskul =====
+    function renderGrafikKehadiranEkskul(el, role) {
+      const pembinaEks = (role === 'Pembina' && ROLE_PROFILES['Pembina'].ekskulId) ? ROLE_PROFILES['Pembina'].ekskulId : null;
+      const daftar = pembinaEks ? state.ekskulList.filter(e => e.id === pembinaEks) : state.ekskulList;
+
+      const data = daftar.map(e => {
+        const rec = state.presensi.filter(r => r.ekskulId === e.id && r.tahun === state.pengaturan.tahunAktif);
+        const hitung = st => rec.filter(r => r.status === st).length;
+        const total = rec.length;
+        const hadir = hitung('Hadir');
+        return {
+          nama: e.nama,
+          pertemuan: new Set(rec.map(r => presensiNormTanggal(r.tanggal))).size,
+          hadir, izin: hitung('Izin'), sakit: hitung('Sakit'), tk: hitung('Tanpa Keterangan'), total,
+          persen: total ? Math.round((hadir / total) * 1000) / 10 : 0
+        };
+      });
+
+      el.insertAdjacentHTML('beforeend', `
+        <div class="card-soft p-6 space-y-4 mt-5">
+          <div>
+            <h3 class="font-bold text-sm text-slate-800">Grafik Kehadiran Tiap Ekskul</h3>
+            <p class="text-[11px] text-slate-400">Persentase Hadir, Izin, Sakit, dan Tanpa Keterangan &mdash; Tahun Ajaran ${state.pengaturan.tahunAktif}</p>
+          </div>
+          <div class="bg-slate-50 rounded-2xl p-4 border border-slate-100" style="height:${Math.max(220, data.length * 46 + 90)}px"><canvas id="presensiEkskulChart"></canvas></div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-500 uppercase border-y border-slate-200">
+                <tr><th class="py-2.5 px-4">Ekskul</th><th class="py-2.5 px-4">Pertemuan</th><th class="py-2.5 px-4">Hadir</th><th class="py-2.5 px-4">Izin</th><th class="py-2.5 px-4">Sakit</th><th class="py-2.5 px-4">Tanpa Ket.</th><th class="py-2.5 px-4">% Hadir</th></tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${data.map(d => `<tr><td class="py-2.5 px-4 font-bold">${d.nama}</td><td class="py-2.5 px-4">${d.pertemuan}</td><td class="py-2.5 px-4">${d.hadir}</td><td class="py-2.5 px-4">${d.izin}</td><td class="py-2.5 px-4">${d.sakit}</td><td class="py-2.5 px-4">${d.tk}</td><td class="py-2.5 px-4 font-extrabold text-emerald-700">${d.persen}%</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`);
+
+      setTimeout(() => {
+        if (presensiChartInstance) { presensiChartInstance.destroy(); presensiChartInstance = null; }
+        const ctx = document.getElementById('presensiEkskulChart');
+        if (!ctx || typeof Chart === 'undefined') return;
+        const pct = (v, d) => d.total ? Math.round((v / d.total) * 1000) / 10 : 0;
+        presensiChartInstance = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: data.map(d => d.nama),
+            datasets: [
+              { label: 'Hadir', data: data.map(d => pct(d.hadir, d)), backgroundColor: '#10B981' },
+              { label: 'Izin', data: data.map(d => pct(d.izin, d)), backgroundColor: '#3B82F6' },
+              { label: 'Sakit', data: data.map(d => pct(d.sakit, d)), backgroundColor: '#F59E0B' },
+              { label: 'Tanpa Keterangan', data: data.map(d => pct(d.tk, d)), backgroundColor: '#F43F5E' }
+            ]
+          },
+          options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { x: { stacked: true, beginAtZero: true, max: 100, ticks: { callback: v => v + '%' } }, y: { stacked: true } },
+            plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.x}%` } } }
+          }
+        });
+      }, 30);
     }
 
     // ===== Helper tanggal presensi =====
