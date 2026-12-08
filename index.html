@@ -1112,6 +1112,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     let barChartInstance = null;
     let waliChartInstance = null;
     let presensiChartInstance = null;
+    let dashKehadiranChartInstance = null;
 
     function loadState() {
       try {
@@ -1481,6 +1482,23 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
           </div>
         </div>
 
+        ${(state.currentRole === 'Koordinator' || state.currentRole === 'Kepsek') ? `
+        <div class="card-soft p-6">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h3 class="font-bold text-slate-800 text-base">Perbandingan Kehadiran Seluruh Ekskul</h3>
+              <p id="dashKehadiranRingkas" class="text-xs text-slate-400">TA ${tahun}</p>
+            </div>
+            <select onchange="window.dashKehadiranBulan = this.value; updateGrafikKehadiranDashboard();" class="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer">
+              <option value="Semua" ${(window.dashKehadiranBulan || 'Semua') === 'Semua' ? 'selected' : ''}>Semua Bulan</option>
+              ${DASH_BULAN_AJARAN.map(b => `<option value="${b.no}" ${String(window.dashKehadiranBulan) === String(b.no) ? 'selected' : ''}>${b.nama}</option>`).join('')}
+            </select>
+          </div>
+          ${state.ekskulList.length === 0
+            ? `<div class="py-10 text-center text-xs text-slate-400">Belum ada unit ekstrakurikuler terdaftar.</div>`
+            : `<div class="bg-slate-50 rounded-2xl p-4 border border-slate-100" style="height:300px"><canvas id="dashKehadiranChart"></canvas></div>`}
+        </div>` : ''}
+
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div class="card-soft p-6 lg:col-span-7">
             <div class="flex items-center justify-between mb-4">
@@ -1549,6 +1567,8 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         </div>
       `;
 
+      if (state.currentRole === 'Koordinator' || state.currentRole === 'Kepsek') setTimeout(updateGrafikKehadiranDashboard, 40);
+
       setTimeout(() => {
         if (donutChartInstance) donutChartInstance.destroy();
         if (barChartInstance) barChartInstance.destroy();
@@ -1579,6 +1599,80 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
           });
         }
       }, 30);
+    }
+
+    // ===== Grafik perbandingan kehadiran seluruh ekskul (Dashboard Koordinator & Kepsek) =====
+    const DASH_BULAN_AJARAN = [
+      { no: 7, nama: 'Juli' }, { no: 8, nama: 'Agustus' }, { no: 9, nama: 'September' }, { no: 10, nama: 'Oktober' },
+      { no: 11, nama: 'November' }, { no: 12, nama: 'Desember' }, { no: 1, nama: 'Januari' }, { no: 2, nama: 'Februari' },
+      { no: 3, nama: 'Maret' }, { no: 4, nama: 'April' }, { no: 5, nama: 'Mei' }, { no: 6, nama: 'Juni' }
+    ];
+
+    function hitungKehadiranSemuaEkskul(bulan) {
+      return state.ekskulList.map(e => {
+        const rec = state.presensi.filter(r => {
+          if (r.ekskulId !== e.id || r.tahun !== state.pengaturan.tahunAktif) return false;
+          if (bulan === 'Semua') return true;
+          const iso = presensiNormTanggal(r.tanggal);
+          return /^\d{4}-\d{2}-\d{2}$/.test(iso) && Number(iso.slice(5, 7)) === Number(bulan);
+        });
+        const hitung = st => rec.filter(r => r.status === st).length;
+        const total = rec.length;
+        const hadir = hitung('Hadir');
+        return {
+          nama: e.nama, total, hadir, izin: hitung('Izin'), sakit: hitung('Sakit'), tk: hitung('Tanpa Keterangan'),
+          pertemuan: new Set(rec.map(r => presensiNormTanggal(r.tanggal))).size,
+          persen: total ? Math.round((hadir / total) * 1000) / 10 : 0
+        };
+      });
+    }
+
+    function updateGrafikKehadiranDashboard() {
+      const ctx = document.getElementById('dashKehadiranChart');
+      if (dashKehadiranChartInstance) { dashKehadiranChartInstance.destroy(); dashKehadiranChartInstance = null; }
+      if (!ctx || typeof Chart === 'undefined') return;
+
+      const bulan = window.dashKehadiranBulan || 'Semua';
+      const data = hitungKehadiranSemuaEkskul(bulan);
+      const namaBulan = bulan === 'Semua' ? 'Semua Bulan' : (DASH_BULAN_AJARAN.find(b => String(b.no) === String(bulan)) || {}).nama;
+      const adaData = data.filter(d => d.total > 0);
+
+      const ringkas = document.getElementById('dashKehadiranRingkas');
+      if (ringkas) {
+        if (adaData.length === 0) {
+          ringkas.textContent = `TA ${state.pengaturan.tahunAktif} • ${namaBulan} • Belum ada data kehadiran pada periode ini`;
+        } else {
+          const rata = Math.round(adaData.reduce((a, d) => a + d.persen, 0) / adaData.length * 10) / 10;
+          const tertinggi = adaData.reduce((a, d) => d.persen > a.persen ? d : a, adaData[0]);
+          ringkas.textContent = `TA ${state.pengaturan.tahunAktif} • ${namaBulan} • Rata-rata hadir ${rata}% • Tertinggi: ${tertinggi.nama} (${tertinggi.persen}%)`;
+        }
+      }
+
+      const warna = d => d.total === 0 ? '#CBD5E1' : d.persen >= 90 ? '#10B981' : d.persen >= 75 ? '#3B82F6' : d.persen >= 60 ? '#F59E0B' : '#F43F5E';
+      dashKehadiranChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: data.map(d => d.nama),
+          datasets: [{ label: 'Persentase Kehadiran (%)', data: data.map(d => d.persen), backgroundColor: data.map(warna), borderRadius: 8 }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true, max: 100, ticks: { callback: v => v + '%' } } },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: c => `Kehadiran: ${c.parsed.y}%`,
+                afterLabel: c => {
+                  const d = data[c.dataIndex];
+                  return d.total === 0 ? 'Belum ada data' : `Pertemuan: ${d.pertemuan}\nHadir: ${d.hadir} | Izin: ${d.izin} | Sakit: ${d.sakit} | Tanpa Ket.: ${d.tk}`;
+                }
+              }
+            }
+          }
+        }
+      });
     }
 
     function renderPendaftaranView(el) {
