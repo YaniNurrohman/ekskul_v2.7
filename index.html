@@ -1100,6 +1100,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       ekskulList: [],
       pendaftaran: [],
       presensi: [],
+      presensiPembina: [],
       penilaian: [],
       ajuanAnggaran: [],
       laporanBelanja: [],
@@ -1212,6 +1213,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         if (Array.isArray(d.ekskulList)) state.ekskulList = d.ekskulList;
         if (Array.isArray(d.pendaftaran)) state.pendaftaran = d.pendaftaran;
         if (Array.isArray(d.presensi)) state.presensi = d.presensi;
+        if (Array.isArray(d.presensiPembina)) state.presensiPembina = d.presensiPembina;
         if (Array.isArray(d.penilaian)) state.penilaian = d.penilaian;
         if (Array.isArray(d.ajuanAnggaran)) state.ajuanAnggaran = d.ajuanAnggaran;
         if (Array.isArray(d.laporanBelanja)) state.laporanBelanja = d.laporanBelanja;
@@ -1253,7 +1255,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     }
 
     const ROLE_PROFILES = {
-      'Koordinator': { name: 'Koordinator Ekskul', initials: 'KO', menus: ['dashboard', 'pendaftaran', 'presensi', 'penilaian', 'anggaran', 'belanja', 'rekap', 'master', 'arsitektur'] },
+      'Koordinator': { name: 'Koordinator Ekskul', initials: 'KO', menus: ['dashboard', 'pendaftaran', 'presensi', 'presensi_pembina', 'penilaian', 'anggaran', 'belanja', 'rekap', 'master', 'arsitektur'] },
       'Kepsek': { name: 'Kepala Sekolah', initials: 'KS', menus: ['dashboard', 'anggaran', 'rekap', 'arsitektur'] },
       'Kesiswaan': { name: 'Waka Kesiswaan', initials: 'WK', menus: ['dashboard', 'pendaftaran', 'presensi', 'penilaian', 'rekap'] },
       'Pembina': { name: 'Pembina Ekskul', initials: 'PB', ekskulId: '', menus: ['dashboard', 'pendaftaran', 'presensi', 'penilaian', 'anggaran', 'belanja', 'rekap'] },
@@ -1265,6 +1267,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       dashboard: { label: 'Dashboard', icon: 'fa-table-cells-large' },
       pendaftaran: { label: 'Pendaftaran Peserta', icon: 'fa-user-plus' },
       presensi: { label: 'Daftar Hadir (Presensi)', icon: 'fa-clipboard-user' },
+      presensi_pembina: { label: 'Daftar Hadir Pembina', icon: 'fa-user-check' },
       penilaian: { label: 'Penilaian Akhir Semester', icon: 'fa-award' },
       anggaran: { label: 'Ajuan Anggaran', icon: 'fa-file-invoice-dollar' },
       belanja: { label: 'Belanja & Kwitansi', icon: 'fa-receipt' },
@@ -1405,6 +1408,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       const aktifPeserta = state.pendaftaran.filter(p => p.tahun === tahun && p.status === 'Aktif');
       const totalDisetujui = state.ajuanAnggaran.filter(a => a.tahun === tahun && a.status === 'Disetujui Kepsek').reduce((s, a) => s + Number(a.nominal), 0);
       const totalTerpakai = state.laporanBelanja.filter(b => b.tahun === tahun).reduce((s, b) => s + Number(b.nominal), 0);
+      const kehadiranPembina = hitungKehadiranPembina('Semua').total;
 
       el.innerHTML = `
         ${state.currentRole === 'Koordinator' ? `
@@ -1426,6 +1430,17 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
                 <i class="fa-solid fa-rotate-left"></i> Reset / Kosongkan Data
               </button>
             </div>
+          </div>
+
+          <div class="card-soft p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><i class="fa-solid fa-user-check"></i></div>
+              <div>
+                <h2 class="text-sm font-bold text-slate-800">Kehadiran Pembina Ekskul</h2>
+                <p class="text-[11px] text-slate-500">Total kehadiran semua pertemuan: <strong class="text-emerald-700">${kehadiranPembina.hadir} hadir dari ${kehadiranPembina.total} pencatatan (${kehadiranPembina.persen}%)</strong></p>
+              </div>
+            </div>
+            <button onclick="navigate('presensi_pembina')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">Buka Daftar Hadir Pembina →</button>
           </div>` : ''}
 
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -2081,6 +2096,163 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       const namaFile = `Daftar-Hadir_${String(eks.nama).replace(/[^\w]+/g, '-')}_${tanggal}.pdf`;
       doc.save(namaFile);
       showToast('Daftar hadir PDF berhasil dibuat.');
+    }
+
+    // ===== Daftar Hadir Pembina Ekskul (khusus Koordinator) =====
+    const STATUS_PEMBINA = ['Hadir', 'Izin', 'Sakit', 'Tanpa Keterangan'];
+
+    function hitungKehadiranPembina(bulan = 'Semua') {
+      const tahun = state.pengaturan.tahunAktif;
+      const recs = (state.presensiPembina || []).filter(r => {
+        if (r.tahun !== tahun) return false;
+        if (bulan === 'Semua') return true;
+        const iso = presensiNormTanggal(r.tanggal);
+        return /^\d{4}-\d{2}-\d{2}$/.test(iso) && Number(iso.slice(5, 7)) === Number(bulan);
+      });
+      const bentuk = (arr) => {
+        const h = st => arr.filter(r => r.status === st).length;
+        const total = arr.length, hadir = h('Hadir');
+        return { total, hadir, izin: h('Izin'), sakit: h('Sakit'), tk: h('Tanpa Keterangan'), persen: total ? Math.round((hadir / total) * 1000) / 10 : 0 };
+      };
+      const rows = state.ekskulList.map(e => Object.assign({ ekskulId: e.id, ekskul: e.nama, pembina: e.pembina || '-' }, bentuk(recs.filter(r => r.ekskulId === e.id))));
+      return { rows, total: bentuk(recs) };
+    }
+
+    function renderPresensiPembinaView(el) {
+      if (state.ekskulList.length === 0) {
+        el.innerHTML = `<div class="card-soft p-8 text-center text-xs text-slate-500">Belum ada unit ekstrakurikuler terdaftar. Tambahkan ekskul dan pembina terlebih dahulu.</div>`;
+        return;
+      }
+      const tahun = state.pengaturan.tahunAktif;
+      const tanggal = window.pembinaTanggal || presensiTanggalLokal();
+      const bulan = window.pembinaBulan || 'Semua';
+      const { rows, total } = hitungKehadiranPembina(bulan);
+      const hariIni = (state.presensiPembina || []).filter(r => r.tahun === tahun && presensiNormTanggal(r.tanggal) === tanggal);
+      const stColor = st => st === 'Hadir' ? 'bg-emerald-100 text-emerald-700' : st === 'Izin' ? 'bg-blue-100 text-blue-700' : st === 'Sakit' ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700';
+      const namaBulan = bulan === 'Semua' ? 'Semua Bulan' : (DASH_BULAN_AJARAN.find(b => String(b.no) === String(bulan)) || {}).nama;
+
+      el.innerHTML = `
+        <div class="card-soft p-6 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-lg font-bold text-slate-800">Daftar Hadir Pembina Ekskul</h2>
+              <p class="text-xs text-slate-400">Pencatatan kehadiran pembina pada setiap pertemuan &bull; TA ${tahun}</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="pembinaTanggal" type="date" value="${tanggal}" onchange="window.pembinaTanggal = this.value || presensiTanggalLokal(); renderCurrentPage();" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold" />
+              <button onclick="setHadirSemuaPembina()" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-check-double"></i> Hadir Semua</button>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-2xl bg-blue-50/60 border border-blue-100 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-xs font-semibold text-slate-700">Pertemuan tanggal ${presensiFormatIndo(tanggal)}${hariIni.length ? ' <span class="text-amber-600">(sudah tercatat, simpan lagi akan memperbarui)</span>' : ''}</p>
+              <button onclick="simpanPresensiPembina()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer">Simpan Daftar Hadir Pembina</button>
+            </div>
+            <div class="overflow-x-auto bg-white rounded-xl border border-slate-200">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 border-b border-slate-200">
+                  <tr><th class="py-2.5 px-4">Ekskul</th><th class="py-2.5 px-4">Pembina</th><th class="py-2.5 px-4">Status Kehadiran</th><th class="py-2.5 px-4">Catatan</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${state.ekskulList.map(e => {
+                    const ada = hariIni.find(r => r.ekskulId === e.id);
+                    return `<tr>
+                      <td class="py-2.5 px-4 font-bold text-slate-800">${e.nama}</td>
+                      <td class="py-2.5 px-4">${e.pembina || '-'}</td>
+                      <td class="py-2.5 px-4">
+                        <select data-eks="${e.id}" class="pembina-status-select px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50">
+                          ${STATUS_PEMBINA.map(st => `<option value="${st}" ${ada && ada.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                        </select>
+                      </td>
+                      <td class="py-2.5 px-4"><input data-eks="${e.id}" type="text" value="${ada && ada.catatan ? String(ada.catatan).replace(/"/g, '&quot;') : ''}" placeholder="Opsional" class="pembina-catatan w-full min-w-[140px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs bg-white" /></td>
+                    </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 class="font-bold text-sm text-slate-800">Total Kehadiran Semua Pertemuan</h3>
+                <p class="text-[11px] text-slate-400">${namaBulan} &bull; TA ${tahun}</p>
+              </div>
+              <select onchange="window.pembinaBulan = this.value; renderCurrentPage();" class="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer">
+                <option value="Semua" ${bulan === 'Semua' ? 'selected' : ''}>Semua Bulan</option>
+                ${DASH_BULAN_AJARAN.map(b => `<option value="${b.no}" ${String(bulan) === String(b.no) ? 'selected' : ''}>${b.nama}</option>`).join('')}
+              </select>
+            </div>
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+              <div class="p-4 rounded-2xl bg-slate-50 border border-slate-100"><p class="text-[11px] text-slate-500">Total Pencatatan Pertemuan</p><p class="text-2xl font-extrabold text-slate-800">${total.total}</p></div>
+              <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-100"><p class="text-[11px] text-emerald-700">Total Pembina Hadir</p><p class="text-2xl font-extrabold text-emerald-700">${total.hadir}</p></div>
+              <div class="p-4 rounded-2xl bg-amber-50 border border-amber-100"><p class="text-[11px] text-amber-700">Izin / Sakit</p><p class="text-2xl font-extrabold text-amber-700">${total.izin + total.sakit}</p></div>
+              <div class="p-4 rounded-2xl bg-blue-50 border border-blue-100"><p class="text-[11px] text-blue-700">Persentase Kehadiran</p><p class="text-2xl font-extrabold text-blue-700">${total.persen}%</p></div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase border-y border-slate-200">
+                  <tr><th class="py-3 px-4">Pembina</th><th class="py-3 px-4">Ekskul</th><th class="py-3 px-4">Pertemuan</th><th class="py-3 px-4">Hadir</th><th class="py-3 px-4">Izin</th><th class="py-3 px-4">Sakit</th><th class="py-3 px-4">Tanpa Ket.</th><th class="py-3 px-4">% Hadir</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${rows.map(r => `<tr><td class="py-2.5 px-4 font-bold">${r.pembina}</td><td class="py-2.5 px-4">${r.ekskul}</td><td class="py-2.5 px-4">${r.total}</td><td class="py-2.5 px-4">${r.hadir}</td><td class="py-2.5 px-4">${r.izin}</td><td class="py-2.5 px-4">${r.sakit}</td><td class="py-2.5 px-4">${r.tk}</td><td class="py-2.5 px-4 font-extrabold text-emerald-700">${r.persen}%</td></tr>`).join('')}
+                  <tr class="bg-slate-50 font-extrabold"><td class="py-2.5 px-4" colspan="2">TOTAL</td><td class="py-2.5 px-4">${total.total}</td><td class="py-2.5 px-4">${total.hadir}</td><td class="py-2.5 px-4">${total.izin}</td><td class="py-2.5 px-4">${total.sakit}</td><td class="py-2.5 px-4">${total.tk}</td><td class="py-2.5 px-4 text-emerald-700">${total.persen}%</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <h3 class="font-bold text-sm text-slate-800 mb-3">Riwayat Kehadiran Pembina &mdash; ${presensiFormatIndo(tanggal)}</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 uppercase border-y border-slate-200">
+                  <tr><th class="py-3 px-4">Tanggal</th><th class="py-3 px-4">Pembina</th><th class="py-3 px-4">Ekskul</th><th class="py-3 px-4">Status</th><th class="py-3 px-4">Catatan</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${hariIni.length === 0 ? `<tr><td colspan="5" class="py-6 text-center text-slate-400">Belum ada kehadiran pembina tercatat pada tanggal ini.</td></tr>` : hariIni.map(r => `<tr><td class="py-2.5 px-4">${presensiFormatIndo(r.tanggal)}</td><td class="py-2.5 px-4 font-bold">${r.pembina || '-'}</td><td class="py-2.5 px-4">${getEkskulById(r.ekskulId).nama}</td><td class="py-2.5 px-4"><span class="px-2.5 py-0.5 rounded-full font-bold text-[11px] ${stColor(r.status)}">${r.status}</span></td><td class="py-2.5 px-4 text-slate-500">${r.catatan || '-'}</td></tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function setHadirSemuaPembina() {
+      document.querySelectorAll('.pembina-status-select').forEach(sel => { sel.value = 'Hadir'; });
+      showToast('Seluruh pembina ditandai Hadir.');
+    }
+
+    async function simpanPresensiPembina() {
+      const tgl = (document.getElementById('pembinaTanggal') || {}).value || presensiTanggalLokal();
+      window.pembinaTanggal = tgl;
+      const selects = document.querySelectorAll('.pembina-status-select');
+      if (selects.length === 0) return showToast('Belum ada ekskul/pembina untuk dicatat.', 'warning');
+      const namaBulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+      const tahun = state.pengaturan.tahunAktif;
+      const records = [];
+      selects.forEach(sel => {
+        const ekskulId = sel.dataset.eks;
+        const catEl = document.querySelector(`.pembina-catatan[data-eks="${ekskulId}"]`);
+        records.push({
+          id: `PPB-${tahun}-${ekskulId}-${tgl}`,
+          tanggal: tgl,
+          bulan: namaBulan[Number(tgl.slice(5, 7)) - 1],
+          tahun,
+          ekskulId,
+          pembina: getEkskulById(ekskulId).pembina || '-',
+          status: sel.value,
+          catatan: catEl ? catEl.value.trim() : ''
+        });
+      });
+      const ids = new Set(records.map(r => r.id));
+      state.presensiPembina = records.concat((state.presensiPembina || []).filter(r => !ids.has(r.id)));
+      saveState();
+      renderCurrentPage();
+      await pushToDatabase('simpanPresensiPembina', { records });
+      showToast(`Kehadiran ${records.length} pembina tanggal ${presensiFormatIndo(tgl)} berhasil disimpan.`);
     }
 
     function setHadirSemua() {
@@ -3911,6 +4083,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         case 'dashboard': renderDashboardView(main); break;
         case 'pendaftaran': renderPendaftaranView(main); break;
         case 'presensi': renderPresensiView(main); break;
+        case 'presensi_pembina': renderPresensiPembinaView(main); break;
         case 'penilaian': renderPenilaianView(main); break;
         case 'anggaran': renderAnggaranView(main); break;
         case 'belanja': renderBelanjaView(main); break;
