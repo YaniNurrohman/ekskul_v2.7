@@ -816,6 +816,8 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" crossorigin="anonymous"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
@@ -1750,7 +1752,9 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       const selectedEkskul = state.selectedPresensiEkskul || defaultEkskul;
       const anggota = state.pendaftaran.filter(p => p.ekskulId === selectedEkskul && p.tahun === state.pengaturan.tahunAktif && p.status === 'Aktif');
       const canEdit = (role === 'Pembina' || role === 'Koordinator');
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = presensiTanggalLokal();
+      const selectedTanggal = window.presensiTanggalDipilih || todayStr;
+      const riwayatHariIni = state.presensi.filter(r => r.ekskulId === selectedEkskul && r.tahun === state.pengaturan.tahunAktif && presensiNormTanggal(r.tanggal) === selectedTanggal);
 
       el.innerHTML = `
         <div class="card-soft p-6 space-y-5">
@@ -1763,7 +1767,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
               <select onchange="state.selectedPresensiEkskul=this.value; renderCurrentPage();" ${role === 'Pembina' ? 'disabled' : ''} class="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700">
                 ${state.ekskulList.map(e => `<option value="${e.id}" ${e.id === selectedEkskul ? 'selected' : ''}>${e.nama}</option>`).join('')}
               </select>
-              <input id="presensiTanggal" type="date" value="${todayStr}" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold" />
+              <input id="presensiTanggal" type="date" value="${selectedTanggal}" onchange="window.presensiTanggalDipilih=this.value || presensiTanggalLokal(); renderCurrentPage();" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold" />
               ${canEdit ? `<button onclick="setHadirSemua()" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"><i class="fa-solid fa-check-double"></i> Hadir Semua</button>` : ''}
             </div>
           </div>
@@ -1799,16 +1803,23 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
           </div>` : ''}
 
           <div>
-            <h3 class="font-bold text-sm text-slate-800 mb-3">Riwayat Rekap Kehadiran Anggota</h3>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 class="font-bold text-sm text-slate-800">Riwayat Rekap Kehadiran Anggota</h3>
+                <p class="text-[11px] text-slate-400">Pertemuan tanggal ${presensiFormatIndo(selectedTanggal)} &middot; ${riwayatHariIni.length} data</p>
+              </div>
+              <button onclick="cetakPresensiPDF('${selectedEkskul}', '${selectedTanggal}')" ${riwayatHariIni.length === 0 ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"><i class="fa-solid fa-file-pdf"></i> Cetak Daftar Hadir PDF</button>
+            </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-50 text-slate-500 uppercase border-y border-slate-200">
                   <tr><th class="py-3 px-4">Tanggal</th><th class="py-3 px-4">Peserta</th><th class="py-3 px-4">Kelas</th><th class="py-3 px-4">Status</th><th class="py-3 px-4">Materi</th></tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
-                  ${state.presensi.filter(r => r.ekskulId === selectedEkskul && r.tahun === state.pengaturan.tahunAktif).map(r => {
+                  ${riwayatHariIni.length === 0 ? `<tr><td colspan="5" class="py-6 text-center text-slate-400">Belum ada rekap kehadiran pada tanggal ${presensiFormatIndo(selectedTanggal)}.</td></tr>` : ''}
+                  ${riwayatHariIni.map(r => {
                     const stColor = r.status === 'Hadir' ? 'bg-emerald-100 text-emerald-700' : r.status === 'Izin' ? 'bg-blue-100 text-blue-700' : r.status === 'Sakit' ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700';
-                    return `<tr><td class="py-2.5 px-4">${r.tanggal}</td><td class="py-2.5 px-4 font-bold">${r.nama}</td><td class="py-2.5 px-4">${r.kelas}</td><td class="py-2.5 px-4"><span class="px-2.5 py-0.5 rounded-full font-bold text-[11px] ${stColor}">${r.status}</span></td><td class="py-2.5 px-4 text-slate-500">${r.materi}</td></tr>`;
+                    return `<tr><td class="py-2.5 px-4">${presensiFormatIndo(r.tanggal)}</td><td class="py-2.5 px-4 font-bold">${r.nama}</td><td class="py-2.5 px-4">${r.kelas}</td><td class="py-2.5 px-4"><span class="px-2.5 py-0.5 rounded-full font-bold text-[11px] ${stColor}">${r.status}</span></td><td class="py-2.5 px-4 text-slate-500">${r.materi}</td></tr>`;
                   }).join('')}
                 </tbody>
               </table>
@@ -1818,18 +1829,112 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       `;
     }
 
+    // ===== Helper tanggal presensi =====
+    function presensiTanggalLokal(d = new Date()) {
+      const p = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    }
+    // Menyeragamkan tanggal (teks YYYY-MM-DD atau string Date dari Google Sheets) menjadi YYYY-MM-DD
+    function presensiNormTanggal(v) {
+      if (!v) return '';
+      const str = String(v).trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+      if (/^\d{4}-\d{2}-\d{2}T/.test(str)) return presensiTanggalLokal(new Date(str));
+      const d = new Date(str);
+      return isNaN(d) ? str : presensiTanggalLokal(d);
+    }
+    function presensiFormatIndo(v) {
+      const iso = presensiNormTanggal(v);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return v || '-';
+      const [y, m, d] = iso.split('-').map(Number);
+      const bulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+      const hari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+      return `${hari[new Date(y, m - 1, d).getDay()]}, ${d} ${bulan[m - 1]} ${y}`;
+    }
+
+    // ===== Cetak PDF daftar hadir per pertemuan =====
+    function cetakPresensiPDF(ekskulId, tanggal) {
+      if (!window.jspdf || !window.jspdf.jsPDF) return showToast('Library PDF belum termuat. Periksa koneksi internet lalu muat ulang halaman.', 'warning');
+      const rows = state.presensi.filter(r => r.ekskulId === ekskulId && r.tahun === state.pengaturan.tahunAktif && presensiNormTanggal(r.tanggal) === tanggal);
+      if (rows.length === 0) return showToast('Tidak ada data kehadiran pada tanggal ini.', 'warning');
+
+      const eks = getEkskulById(ekskulId);
+      const p = state.pengaturan;
+      const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+      const W = doc.internal.pageSize.getWidth();
+
+      // Kop
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
+      doc.text(String(p.namaSekolah || '').toUpperCase(), W / 2, 15, { align: 'center' });
+      doc.setFontSize(12);
+      doc.text('DAFTAR HADIR PERTEMUAN EKSTRAKURIKULER', W / 2, 22, { align: 'center' });
+      doc.setLineWidth(0.6); doc.line(14, 26, W - 14, 26);
+
+      // Info pertemuan
+      const materi = rows[0].materi || '-';
+      const info = [
+        ['Ekstrakurikuler', eks.nama],
+        ['Pembina', eks.pembina || '-'],
+        ['Hari / Tanggal', presensiFormatIndo(tanggal)],
+        ['Tahun Ajaran', String(p.tahunAktif)],
+        ['Materi', materi]
+      ];
+      doc.setFontSize(10);
+      let y = 33;
+      info.forEach(([k, v]) => {
+        doc.setFont('helvetica', 'bold'); doc.text(k, 14, y);
+        doc.setFont('helvetica', 'normal'); doc.text(': ' + v, 50, y);
+        y += 6;
+      });
+
+      // Tabel
+      const sorted = [...rows].sort((a, b) => String(a.nama).localeCompare(String(b.nama)));
+      doc.autoTable({
+        startY: y + 2,
+        head: [['No', 'Nama Peserta', 'NIS', 'Kelas', 'Status Kehadiran']],
+        body: sorted.map((r, i) => [i + 1, r.nama, r.nis || '-', r.kelas, r.status]),
+        theme: 'grid',
+        styles: { fontSize: 9, cellPadding: 2 },
+        headStyles: { fillColor: [30, 64, 175], textColor: 255, halign: 'center' },
+        columnStyles: { 0: { halign: 'center', cellWidth: 12 }, 2: { halign: 'center' }, 3: { halign: 'center', cellWidth: 20 }, 4: { halign: 'center', cellWidth: 40 } }
+      });
+
+      // Ringkasan
+      const hitung = s => rows.filter(r => r.status === s).length;
+      let yy = doc.lastAutoTable.finalY + 8;
+      if (yy > 245) { doc.addPage(); yy = 20; }
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+      doc.text('Ringkasan Kehadiran', 14, yy);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Hadir: ${hitung('Hadir')}   |   Izin: ${hitung('Izin')}   |   Sakit: ${hitung('Sakit')}   |   Tanpa Keterangan: ${hitung('Tanpa Keterangan')}   |   Total: ${rows.length}`, 14, yy + 6);
+
+      // Tanda tangan
+      yy += 20;
+      if (yy > 255) { doc.addPage(); yy = 20; }
+      doc.text('Mengetahui,', W - 70, yy);
+      doc.text('Pembina Ekstrakurikuler', W - 70, yy + 5);
+      doc.setFont('helvetica', 'bold');
+      doc.text(eks.pembina || '................................', W - 70, yy + 28);
+      doc.setLineWidth(0.3); doc.line(W - 70, yy + 29, W - 20, yy + 29);
+
+      const namaFile = `Daftar-Hadir_${String(eks.nama).replace(/[^\w]+/g, '-')}_${tanggal}.pdf`;
+      doc.save(namaFile);
+      showToast('Daftar hadir PDF berhasil dibuat.');
+    }
+
     function setHadirSemua() {
       document.querySelectorAll('.presensi-status-select').forEach(sel => { sel.value = 'Hadir'; });
       showToast('Seluruh anggota ditandai Hadir.');
     }
 
     async function simpanPresensiPertemuan(ekskulId) {
-      const tgl = document.getElementById('presensiTanggal').value;
+      const tgl = document.getElementById('presensiTanggal').value || presensiTanggalLokal();
+      window.presensiTanggalDipilih = tgl;
       const materi = document.getElementById('presensiMateri').value || 'Latihan Rutin';
       const selects = document.querySelectorAll('.presensi-status-select');
       if (selects.length === 0) return showToast('Tidak ada peserta aktif untuk dicatat kehadirannya.', 'warning');
       const namaBulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-      const bulanStr = tgl ? namaBulan[new Date(tgl).getMonth()] : 'Agustus';
+      const bulanStr = namaBulan[Number(tgl.slice(5, 7)) - 1];
       const newRecords = [];
       selects.forEach((sel, idx) => {
         const rec = {
@@ -3706,7 +3811,12 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify({ action: 'login', username: username, password: password })
           });
-          const res = await resp.json();
+          const rawText = await resp.text();
+          let res;
+          try { res = JSON.parse(rawText); } catch (parseErr) {
+            showToast('Server GAS tidak mengembalikan JSON. Pastikan Deploy Web App: "Execute as: Me", "Who has access: Anyone", lalu Deploy > Manage deployments > Edit > New version, dan URL /exec di js/config.js sudah benar.', 'error');
+            return;
+          }
           if (!res.success) {
             showToast(res.message || 'Username atau kata sandi salah.', 'error');
             return;
@@ -3739,7 +3849,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
           }
         }
       } catch (err) {
-        showToast('Gagal terhubung ke server GAS: ' + err.message, 'error');
+        showToast('Gagal terhubung ke server GAS (' + err.message + '). Periksa URL /exec di js/config.js, akses deploy "Anyone", dan koneksi internet.', 'error');
       } finally {
         if (btn) {
           btn.disabled = false;
